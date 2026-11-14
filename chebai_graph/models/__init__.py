@@ -6,6 +6,7 @@ from .augmented import (
     GATAMGPoolGraphPred,
     GINEAAPoolGraphPred,
     GINEAMGPoolGraphPred,
+    GINEGraphNodePoolOnly,
     ResGatedAAPoolGraphPred,
     ResGatedAMGPoolGraphPred,
 )
@@ -24,4 +25,5 @@ __all__ = [
     "GINEAAPoolGraphPred",
     "GINEAMGPoolGraphPred",
     "GATMSPretraining",
+    "GINEGraphNodePoolOnly",
 ]

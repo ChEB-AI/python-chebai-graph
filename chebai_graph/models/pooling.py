@@ -152,3 +152,63 @@ class AMGPool(GraphNetWrapper, ABC):
         graph_vector = torch.cat(representations, dim=1)
 
         return self.lin_sequential(graph_vector)
+
+
+class GraphNodePoolOnly(GraphNetWrapper, ABC):
+    """
+    A pooling network that pools node embeddings by aggregating:
+    - Graph node embeddings
+
+    The concatenated vector is then passed through a linear sequential block.
+    """
+
+    def _get_lin_seq_input_dim(self, gnn_out_dim: int) -> int:
+        """
+        Computes the input dimension for the final linear sequential block.
+
+        Combines:
+        - Graph node embeddings
+
+        Args:
+            gnn_out_dim (int): Dimension of the GNN output per node.
+
+        Returns:
+            int: Total input dimension for the linear sequential block.
+        """
+        return gnn_out_dim
+
+    def pool_representations(self, batch: dict) -> torch.Tensor:
+        """
+        Return graph-level pooled embeddings.
+
+        Steps:
+        1. Identify graph nodes.
+        2. Aggregate embeddings for graph nodes.
+
+        Args:
+            batch (dict): Batch containing graph data and features.
+            gnn_out_dim (int): Dimension of the GNN output per node.
+        Returns:
+            torch.Tensor: Pooled graph-level embeddings.
+        """
+        graph_data = batch["features"][0]
+        assert isinstance(graph_data, GraphData)
+
+        is_graph_node = graph_data.is_graph_node.bool()
+
+        node_embeddings = self.gnn(batch)
+
+        graph_node_embedding = node_embeddings[is_graph_node]
+        graph_node_batch = graph_data.batch[is_graph_node]
+
+        # Scatter add for graph nodes
+        graph_node_vec = scatter_add(graph_node_embedding, graph_node_batch, dim=0)
+
+        return graph_node_vec
+
+    def forward(self, batch: dict) -> torch.Tensor:
+        """Pool the three representation levels and apply the classifier."""
+        representations = self.pool_representations(batch)
+        # Keep this order aligned with the classifier input layout.
+
+        return self.lin_sequential(representations)
