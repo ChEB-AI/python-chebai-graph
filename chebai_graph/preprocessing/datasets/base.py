@@ -47,7 +47,9 @@ class DataPropertiesSetter(XYBaseDataModule, ABC):
             properties: Optional list of MolecularProperty class paths or instances.
             transform: Optional transformation applied to each data sample.
         """
+        kwargs["tokens_directory"] = "_shared"
         super().__init__(**kwargs)
+
         # atom_properties and bond_properties are given as lists containing class_paths
         if properties is not None:
             properties = [
