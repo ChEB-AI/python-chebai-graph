@@ -1,4 +1,3 @@
-import re
 import sys
 from abc import ABC
 
@@ -399,7 +398,7 @@ class AtomsFGReader_NoFGEdges_NoGraphNode(_AugmentorReader):
         fg_to_atoms_map = {}
 
         molecule_atoms_set = set()
-        for fg_smiles, fg_group in structure.items():
+        for fg_group in structure.values():
             fg_to_atoms_map[self._idx_of_node] = fg_group
             is_ring_fg = fg_group["is_ring_fg"]
 
@@ -426,7 +425,7 @@ class AtomsFGReader_NoFGEdges_NoGraphNode(_AugmentorReader):
             if is_ring_fg:
                 self._set_ring_fg_prop(connected_atoms, fg_nodes)
             else:
-                self._set_fg_prop(connected_atoms, fg_nodes, fg_smiles)
+                self._set_fg_prop(connected_atoms, fg_nodes)
 
             self._idx_of_node += 1
 
@@ -462,16 +461,13 @@ class AtomsFGReader_NoFGEdges_NoGraphNode(_AugmentorReader):
             atom.SetProp("FG", f"RING_{max_ring_size}")
             atom.SetProp("is_alkyl", "0")
 
-    def _set_fg_prop(
-        self, connected_atoms: list, fg_nodes: dict, fg_smiles: str
-    ) -> None:
+    def _set_fg_prop(self, connected_atoms: list, fg_nodes: dict) -> None:
         """
         Sets non-ring functional group properties.
 
         Args:
             connected_atoms (list): Atoms in the FG.
             fg_nodes (dict): Dictionary to store FG node attributes.
-            fg_smiles (str): SMILES of the FG.
 
         Raises:
             ValueError: If functional group assignment is inconsistent or missing.
@@ -480,10 +476,22 @@ class AtomsFGReader_NoFGEdges_NoGraphNode(_AugmentorReader):
         NO_FG = "NO_FG"
         representative_atom = None
 
-        # Check if the functional group SMILES corresponds to an alkyl group
-        # by removing common alkyl characters and checking if anything remains.
-        check = re.sub(r"[CH\-\(\)\[\]/\\@]", "", fg_smiles)
-        is_alkyl = "1" if len(check) == 0 else "0"
+        fg_atom_indices = {atom.GetIdx() for atom in connected_atoms}
+        is_alkyl = (
+            "1"
+            if connected_atoms
+            and all(
+                atom.GetSymbol() == "C"
+                and not atom.GetIsAromatic()
+                and all(
+                    bond.GetBondType() == Chem.BondType.SINGLE
+                    for bond in atom.GetBonds()
+                    if bond.GetOtherAtomIdx(atom.GetIdx()) in fg_atom_indices
+                )
+                for atom in connected_atoms
+            )
+            else "0"
+        )
 
         fg_set = set()
         for atom in connected_atoms:
