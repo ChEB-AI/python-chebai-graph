@@ -174,3 +174,6 @@ electra_pretrained.ckpt
 *.out
 *.sh
 *.ckpt
+*.csv
+
+temp/
