@@ -58,6 +58,17 @@ class TestGraphCollator(unittest.TestCase):
         )
         self.assertIn("custom_metadata", graph)
 
+    def test_float_node_features_are_preserved(self):
+        graph = GeomData(
+            x=torch.tensor([[0.25], [0.75]], dtype=torch.float64),
+            edge_index=torch.empty((2, 0), dtype=torch.long),
+        )
+
+        batch = GraphCollator()([{"features": graph, "labels": None, "ident": "a"}])
+
+        self.assertEqual(batch.x[0].x.dtype, torch.float32)
+        self.assertTrue(torch.allclose(batch.x[0].x, torch.tensor([[0.25], [0.75]])))
+
 
 if __name__ == "__main__":
     unittest.main()

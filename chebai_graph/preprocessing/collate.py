@@ -89,8 +89,6 @@ class GraphCollator(RaggedCollator):
             y = None
             loss_kwargs["non_null_labels"] = []
 
-        # Set node features (x) to long dtype (e.g., for categorical features)
-        x[0].x = x[0].x.to(dtype=torch.int64)
         # x is a Tuple[BaseData, Mapping, Mapping]
 
         loss_kwargs["valid_label_mask"] = valid_label_mask
