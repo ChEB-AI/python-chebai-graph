@@ -332,3 +332,20 @@ class RDKit2DNormalized(MoleculeProperty):
         features_normalized = self.generator_normalized.processMol(mol, smiles)
         features_normalized = np.nan_to_num(features_normalized)
         return [features_normalized[1:]]
+
+
+class ZeroRDKit2DNormalized(MoleculeProperty):
+    """Molecule-level property returning a zero vector matching RDKit 2D descriptors."""
+
+    def __init__(self, encoder: PropertyEncoder | None = None, **kwargs) -> None:
+        super().__init__(encoder=encoder or AsIsEncoder(self), **kwargs)
+        self.encoder.set_encoding_length(200)
+
+    def get_property_value(self, mol: Chem.rdchem.Mol) -> list[np.ndarray]:
+        """Return one 200-element zero vector for the molecule."""
+        if mol is None:
+            raise ValueError("Input molecule is None.")
+        smiles = Chem.MolToSmiles(mol)
+        if smiles is None:
+            raise ValueError("Could not convert molecule to SMILES.")
+        return [np.zeros(200)]

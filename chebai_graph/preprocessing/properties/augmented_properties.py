@@ -425,3 +425,6 @@ class AugBondInRing(AugBondValueDefaulter, pr.BondInRing):
 
 
 class AugRDKit2DNormalized(AugmentedMoleculeProperty, pr.RDKit2DNormalized): ...
+
+
+class AugZeroRDKit2DNormalized(AugmentedMoleculeProperty, pr.ZeroRDKit2DNormalized): ...
