@@ -10,6 +10,7 @@ dependencies = [
     "chebai>=1.4.0",
     "chebi_utils>=0.4",
     "descriptastorus",
+    "requests",
     # below packages need to manually installed as mentioned in readme
     # torch-geometric
     # torch_scatter

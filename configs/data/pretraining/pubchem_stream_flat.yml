@@ -1,0 +1,20 @@
+# Pretraining data, flat molecular graph: PubChem streamed in a fixed random order.
+# Atom and bond properties equal configs/data/chebi50_graph_properties.yml (molecule-level
+# properties are not part of flat graphs). Fine-tune with that config and
+# configs/model/baselines/gat.yml.
+class_path: chebai_graph.preprocessing.datasets.PubChemFlatStream
+init_args:
+  pubchem_release: "2026-09-01"
+  stream_size: null  # null = all molecules of the release
+  validation_size: 10000
+  stream_seed: 42
+  properties:
+      - chebai_graph.preprocessing.properties.AtomType
+      - chebai_graph.preprocessing.properties.NumAtomBonds
+      - chebai_graph.preprocessing.properties.AtomCharge
+      - chebai_graph.preprocessing.properties.AtomAromaticity
+      - chebai_graph.preprocessing.properties.AtomHybridization
+      - chebai_graph.preprocessing.properties.AtomNumHs
+      - chebai_graph.preprocessing.properties.BondType
+      - chebai_graph.preprocessing.properties.BondInRing
+      - chebai_graph.preprocessing.properties.BondAromaticity

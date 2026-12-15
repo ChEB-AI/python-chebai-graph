@@ -1,5 +1,18 @@
-class_path: chebai_graph.preprocessing.datasets.ChEBI50_WFGE_WGN_ForAtomLevelAndGraphNodeOnly
+# Pretraining data, augmented graph (atom, FG and graph nodes; GNWA_FGWA_WFGE layout):
+# PubChem streamed in a fixed random order. Same properties as
+# configs/data/augmented/final/chebi50_final_augmented.yml; fine-tune with that config and
+# configs/model/augmented/pooling/amg_pool/gat.yml.
+# For the WFGE_WGN layout (ChEBI50_WFGE_WGN_AsPerNodeType), use
+# chebai_graph.preprocessing.datasets.PubChemAugmentedStream instead.
+class_path: chebai_graph.preprocessing.datasets.PubChem_GNWA_FGWA_WFGE_AugmentedStream
 init_args:
+  pubchem_release: "2026-09-01"
+  stream_size: null  # null = all molecules of the release
+  validation_size: 10000
+  stream_seed: 42
+  # the pretraining model hides the graph node descriptors (hide_graph_node_features),
+  # so they need not be computed
+  zero_graph_node_descriptors: true
   properties:
       # All Node type properties
       - chebai_graph.preprocessing.properties.AtomNodeLevel

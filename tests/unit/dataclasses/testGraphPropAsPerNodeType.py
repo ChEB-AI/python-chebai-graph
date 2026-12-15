@@ -38,13 +38,21 @@ class TestGraphPropAsPerNodeType(unittest.TestCase):
 
         # Define properties
         # atom props = 5, fg_props = 4, graph_node_props = 6; max = 6
-        all_node_prop = AtomNodeLevel(DummyEncoder(2))
-        atom_prop = AugAtomCharge(DummyEncoder(1))
-        atom_prop_2 = AugAtomHybridization(DummyEncoder(2))
-        fg_prop = IsFGAlkyl(DummyEncoder(1))
-        fg_prop_2 = IsHydrogenBondAcceptorFG(DummyEncoder(1))
-        mol_prop = RDKit2DNormalized(DummyEncoder(4))
-        bond_prop = BondLevel(DummyEncoder(2))
+        all_node_prop = AtomNodeLevel(
+            tokens_directory="_shared", encoder=DummyEncoder(2)
+        )
+        atom_prop = AugAtomCharge(tokens_directory="_shared", encoder=DummyEncoder(1))
+        atom_prop_2 = AugAtomHybridization(
+            tokens_directory="_shared", encoder=DummyEncoder(2)
+        )
+        fg_prop = IsFGAlkyl(tokens_directory="_shared", encoder=DummyEncoder(1))
+        fg_prop_2 = IsHydrogenBondAcceptorFG(
+            tokens_directory="_shared", encoder=DummyEncoder(1)
+        )
+        mol_prop = RDKit2DNormalized(
+            tokens_directory="_shared", encoder=DummyEncoder(4)
+        )
+        bond_prop = BondLevel(tokens_directory="_shared", encoder=DummyEncoder(2))
 
         properties = [
             atom_prop,
@@ -102,14 +110,8 @@ class TestGraphPropAsPerNodeType(unittest.TestCase):
                         [15.0],  # graph
                     ]
                 ),
-                "RDKit2DNormalized": torch.tensor(
-                    [
-                        [65.0, 23.0, 6.0, 8.0],  # atom
-                        [2.0, 8.0, 55.0, 77.0],  # fg
-                        [3.0, 51.0, 55.0, 3.0],  # atom
-                        [33.0, 6.0, 10.0, 10.0],  # graph
-                    ]
-                ),  # only idx 3
+                # molecule properties hold a single row, written to the graph node
+                "RDKit2DNormalized": torch.tensor([[33.0, 6.0, 10.0, 10.0]]),
                 "BondLevel": torch.tensor(
                     [
                         [0.1, 0.2],
@@ -145,6 +147,13 @@ class DummyEncoder:
 
     def get_encoding_length(self):
         return self.length
+
+    def decompress(self, tensor):
+        return tensor
+
+    def set_encoding_length(self, length):
+        # RDKit2DNormalized overrides the length on init; the test keeps its own
+        pass
 
 
 if __name__ == "__main__":

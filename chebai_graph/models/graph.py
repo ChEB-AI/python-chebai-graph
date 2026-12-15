@@ -54,7 +54,7 @@ class JCIGraphNet(GraphBaseNet):
     def forward(self, batch):
         graph_data = batch["features"][0]
         assert isinstance(graph_data, GraphData)
-        a = graph_data.x
+        a = graph_data.x.long()
         a = self.embedding(a)
 
         for conv in self.convs:
@@ -347,7 +347,7 @@ class JCIGraphAttentionNet(GraphBaseNet):
         graph_data = batch["features"][0]
         assert isinstance(graph_data, GraphData)
         edge_index = graph_data.edge_index.long().to(self.device)
-        a = self.embedding(graph_data.x)
+        a = self.embedding(graph_data.x.long())
         a = self.dropout(a)
         a = torch.cat([a, torch.rand((*a.shape[:-1], 10)).to(self.device)], dim=1)
 
