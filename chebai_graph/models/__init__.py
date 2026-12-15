@@ -11,7 +11,7 @@ from .augmented import (
     ResGatedAMGPoolGraphPred,
 )
 from .dynamic_gni import ResGatedDynamicGNIGraphPred
-from .pretraining import GATMSPretraining
+from .pretraining import GATGraphPretraining, GATMSPretraining
 
 __all__ = [
     "ResGatedGraphPred",
@@ -25,5 +25,6 @@ __all__ = [
     "GINEAAPoolGraphPred",
     "GINEAMGPoolGraphPred",
     "GATMSPretraining",
+    "GATGraphPretraining",
     "GINEGraphNodePoolOnly",
 ]

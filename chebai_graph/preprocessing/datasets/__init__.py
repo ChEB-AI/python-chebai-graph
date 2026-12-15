@@ -73,7 +73,17 @@ from .molecule_net_classification import (
     ToxCastGraphProperties,
 )
 from .pretrain_zinc15 import Zinc15Pretrain_GNWA_FGWA_WFGE_AsPerNodeType
-from .pubchem import PubChemGraphProperties
+from .pubchem import (
+    PubChem_GNWA_FGWA_WFGE_AugmentedPretraining,
+    PubChemAugmentedPretraining,
+    PubChemFlatPretraining,
+    PubChemGraphProperties,
+)
+from .streaming import (
+    PubChem_GNWA_FGWA_WFGE_AugmentedStream,
+    PubChemAugmentedStream,
+    PubChemFlatStream,
+)
 
 __all__ = [
     # ---------- CHEBI Augmentation ablation classes --------
@@ -156,4 +166,11 @@ __all__ = [
     "ChEBI50GraphData",
     "PubChemGraphProperties",
     "Zinc15Pretrain_GNWA_FGWA_WFGE_AsPerNodeType",
+    # ----- PubChem pretraining (cached and streamed) -----
+    "PubChemFlatPretraining",
+    "PubChemAugmentedPretraining",
+    "PubChem_GNWA_FGWA_WFGE_AugmentedPretraining",
+    "PubChemFlatStream",
+    "PubChemAugmentedStream",
+    "PubChem_GNWA_FGWA_WFGE_AugmentedStream",
 ]
