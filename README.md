@@ -76,6 +76,26 @@ The list can be found in the `configs/data/chebi50_graph_properties.yml` file.
 python -m chebai fit --trainer=configs/training/default_trainer.yml --trainer.logger=configs/training/csv_logger.yml --model=../python-chebai-graph/configs/model/gnn_res_gated.yml --model.train_metrics=configs/metrics/micro-macro-f1.yml --model.test_metrics=configs/metrics/micro-macro-f1.yml --model.val_metrics=configs/metrics/micro-macro-f1.yml --data=../python-chebai-graph/configs/data/chebi50_graph_properties.yml --data.init_args.batch_size=128 --trainer.accumulate_grad_batches=4 --data.init_args.num_workers=10 --model.pass_loss_kwargs=false --data.init_args.chebi_version=241 --trainer.min_epochs=200 --trainer.max_epochs=200 --model.criterion=configs/loss/bce_weighted.yml
 ```
 
+### Self-supervised pretraining
+
+GNN encoders can be pretrained on unlabeled molecules and then fine-tuned via
+`--model.init_args.pretrained_checkpoint=<checkpoint>` (supported by all `GraphNetWrapper`
+models). Two approaches are available:
+
+- **Multi-task masking on PubChem** (`GATGraphPretraining`): masked atoms, bonds and
+  functional-group nodes plus molecule-level targets, on flat or augmented graphs. PubChem
+  can be cached or streamed in full during training. For example:
+
+  ```bash
+  python -m chebai fit --trainer=../python-chebai-graph/configs/training/pretrain_trainer.yml --model=../python-chebai-graph/configs/model/pretraining/gat_multitask_augmented.yml --data=../python-chebai-graph/configs/data/pretraining/pubchem_stream_augmented.yml --data.init_args.batch_size=128 --data.init_args.num_workers=8
+  ```
+
+- **Masked-subgraph prediction (MSP) on ZINC15** (`GATMSPretraining`), see
+  [ZINC15 pretraining](#zinc15-pretraining).
+
+See [docs/pretraining.md](docs/pretraining.md) for the tasks, datasets, configs and the
+fine-tuning hand-off.
+
 ## Experiment Scripts
 
 The scripts below reproduce the augmented-graph experiments introduced in this
@@ -180,6 +200,9 @@ requests three GPUs on Slurm and is submitted with:
 ```bash
 sbatch configs/data/augmented/pretraining/zinc_msp_pretraining.sh
 ```
+
+For multi-task masking pretraining on PubChem, see
+[docs/pretraining.md](docs/pretraining.md).
 
 ## Augmented Graphs
 
