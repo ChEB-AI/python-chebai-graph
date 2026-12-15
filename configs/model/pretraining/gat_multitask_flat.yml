@@ -1,0 +1,30 @@
+# Multi-task self-supervised pretraining of a GATv2 encoder on flat graphs.
+# The encoder config must equal the one used for fine-tuning
+# (configs/model/baselines/gat.yml); only the encoder (gnn.*) is transferred.
+# Default tasks: all tasks available on flat graphs (see docs/pretraining.md for others).
+class_path: chebai_graph.models.GATGraphPretraining
+init_args:
+  optimizer_kwargs:
+    lr: 1e-3
+  config:
+    in_channels: 161 # number of node/atom properties
+    hidden_channels: 256
+    out_channels: 512
+    num_layers: 4
+    edge_dim: 8 # number of bond properties
+    heads: 8  # the number of heads should be divisible by output channels (hidden channels if output channel not given)
+    v2: True  # This uses `torch_geometric.nn.conv.GATv2Conv` convolution layers, set False to use `GATConv`
+    dropout: 0
+  tasks:
+    - atom_type
+    - atom_num_hs
+    - bond_type
+    - bond_link
+    - atom_count
+    - bond_count
+    - hydrogen_count
+    - mol_weight
+  mask_rate: 0.15
+  n_shared_node_columns: 0  # flat graphs have no node type columns
+  hide_graph_node_features: false  # flat graphs have no graph node
+  task_weighting: equal
