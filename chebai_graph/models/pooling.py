@@ -64,10 +64,16 @@ class AAPool(GraphNetWrapper, ABC):
         augmented_nodes_embeddings = node_embeddings[is_augmented_node]
         augmented_nodes_batch = graph_data.batch[is_augmented_node]
 
-        # Scatter add separately
-        atoms_vec = scatter_add(atoms_embeddings, atoms_batch, dim=0)
+        # Scatter add separately, dim_size gives every graph a row
+        num_graphs = int(graph_data.batch.max()) + 1
+        atoms_vec = scatter_add(
+            atoms_embeddings, atoms_batch, dim=0, dim_size=num_graphs
+        )
         aug_nodes_vec = scatter_add(
-            augmented_nodes_embeddings, augmented_nodes_batch, dim=0
+            augmented_nodes_embeddings,
+            augmented_nodes_batch,
+            dim=0,
+            dim_size=num_graphs,
         )
 
         # Concatenate all
@@ -138,10 +144,17 @@ class AMGPool(GraphNetWrapper, ABC):
         fg_nodes_embeddings = node_embeddings[is_fg_node]
         fg_nodes_batch = graph_data.batch[is_fg_node]
 
-        # Scatter add separately
-        graph_node_vec = scatter_add(graph_node_embedding, graph_node_batch, dim=0)
-        atoms_vec = scatter_add(atoms_embeddings, atoms_batch, dim=0)
-        fg_nodes_vec = scatter_add(fg_nodes_embeddings, fg_nodes_batch, dim=0)
+        # Scatter add separately, dim_size gives every graph a row (also without FG nodes)
+        num_graphs = int(graph_data.batch.max()) + 1
+        graph_node_vec = scatter_add(
+            graph_node_embedding, graph_node_batch, dim=0, dim_size=num_graphs
+        )
+        atoms_vec = scatter_add(
+            atoms_embeddings, atoms_batch, dim=0, dim_size=num_graphs
+        )
+        fg_nodes_vec = scatter_add(
+            fg_nodes_embeddings, fg_nodes_batch, dim=0, dim_size=num_graphs
+        )
 
         return atoms_vec, fg_nodes_vec, graph_node_vec
 
@@ -201,8 +214,11 @@ class GraphNodePoolOnly(GraphNetWrapper, ABC):
         graph_node_embedding = node_embeddings[is_graph_node]
         graph_node_batch = graph_data.batch[is_graph_node]
 
-        # Scatter add for graph nodes
-        graph_node_vec = scatter_add(graph_node_embedding, graph_node_batch, dim=0)
+        # Scatter add for graph nodes, dim_size gives every graph a row
+        num_graphs = int(graph_data.batch.max()) + 1
+        graph_node_vec = scatter_add(
+            graph_node_embedding, graph_node_batch, dim=0, dim_size=num_graphs
+        )
 
         return graph_node_vec
 

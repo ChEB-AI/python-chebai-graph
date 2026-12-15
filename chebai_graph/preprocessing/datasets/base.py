@@ -26,6 +26,7 @@ from chebai_graph.preprocessing.reader import (
     GraphPropertyReader,
     RandomFeatureInitializationReader,
 )
+from chebai_graph.preprocessing.property_encoder import OneHotEncoder
 from chebai_graph.preprocessing.reader.augmented_reader import _AugmentorReader
 
 
@@ -33,6 +34,8 @@ class DataPropertiesSetter(XYBaseDataModule, ABC):
     """Mixin for adding molecular property encodings to graph-based given datasets."""
 
     READER = GraphPropertyReader
+    # Molecules whose (augmented) graphs are held in memory at once
+    PROPERTY_CHUNK_SIZE = 10000
 
     def __init__(
         self,
@@ -64,6 +67,16 @@ class DataPropertiesSetter(XYBaseDataModule, ABC):
         )
         self.transform = transform
 
+    @staticmethod
+    def _decompressed(
+        row: pd.Series | dict, prop: MolecularProperty
+    ) -> torch.Tensor | float:
+        """Value of a property in a row, expanded if it is stored compressed."""
+        value = row[prop.name]
+        if isinstance(value, torch.Tensor):
+            return prop.encoder.decompress(value)
+        return value
+
     def _sort_properties(
         self, properties: list[MolecularProperty]
     ) -> list[MolecularProperty]:
@@ -76,8 +89,17 @@ class DataPropertiesSetter(XYBaseDataModule, ABC):
         Returns:
             None
         """
-        raw_data = []
         os.makedirs(self.processed_properties_dir, exist_ok=True)
+        missing = [
+            prop
+            for prop in self.properties
+            if not os.path.isfile(self.get_property_path(prop))
+        ]
+        if not missing:
+            # All caches exist, the molecules need not be loaded
+            return
+
+        raw_data = []
 
         try:
             file_names = self.processed_main_file_names
@@ -98,67 +120,141 @@ class DataPropertiesSetter(XYBaseDataModule, ABC):
 
         idents = [row["ident"] for row in raw_data]
         features = [row["features"] for row in raw_data]
+        del raw_data
 
-        # use vectorized version of encode function, apply only if value is present
-        def enc_if_not_none(encode, value):
-            return (
-                [encode(v) for v in value]
-                if value is not None and len(value) > 0
-                else None
+        # Work in chunks of molecules: the raw values of each chunk go to disk, then
+        # every property is encoded chunk by chunk
+        rank_zero_info(
+            f"Reading values of properties {', '.join(p.name for p in missing)}..."
+        )
+        chunk_dir = os.path.join(self.processed_properties_dir, "_chunks")
+        os.makedirs(chunk_dir, exist_ok=True)
+        chunk_files = []
+        # Tokens in order of first occurrence, as the one-hot encoders expect
+        tokens = {prop.name: {} for prop in missing}
+        for start in tqdm.tqdm(range(0, len(features), self.PROPERTY_CHUNK_SIZE)):
+            mols = self._graph_objects(
+                features[start : start + self.PROPERTY_CHUNK_SIZE]
             )
-
-        if any(
-            not os.path.isfile(self.get_property_path(property))
-            for property in self.properties
-        ):
-            # augment molecule graph if possible (this would also happen for the properties if needed, but this avoids redundancy)
-            if isinstance(self.reader, _AugmentorReader):
-                returned_results = []
-                for mol in features:
-                    try:
-                        r = self.reader._create_augmented_graph(mol)
-                    except Exception:
-                        r = None
-                    returned_results.append(r)
-                mols = [
-                    augmented_mol[1] if augmented_mol is not None else None
-                    for augmented_mol in returned_results
+            chunk = {}
+            for prop in missing:
+                values = [
+                    self.reader.read_property(mol, prop) if mol is not None else None
+                    for mol in mols
                 ]
-            else:
-                mols = features
+                if isinstance(prop.encoder, OneHotEncoder):
+                    for value in values:
+                        for token in value or ():
+                            if token is not None:
+                                tokens[prop.name].setdefault(token)
+                chunk[prop.name] = values
+            del mols
+            path = os.path.join(chunk_dir, f"{start}.pt")
+            torch.save(chunk, path)
+            chunk_files.append((start, path))
+            del chunk
 
-            for property in self.properties:
-                if not os.path.isfile(self.get_property_path(property)):
-                    rank_zero_info(f"Processing property {property.name}")
-                    # read all property values first, then encode
-                    rank_zero_info(f"\tReading property values of {property.name}...")
-                    property_values = [
-                        self.reader.read_property(mol, property)
-                        if mol is not None
-                        else None
-                        for mol in tqdm.tqdm(mols)
-                    ]
-                    rank_zero_info(f"\tEncoding property values of {property.name}...")
-                    property.encoder.on_start(property_values=property_values)
-                    encoded_values = [
-                        enc_if_not_none(property.encoder.encode, value)
-                        for value in tqdm.tqdm(property_values)
-                    ]
-                    assert len(encoded_values) == len(idents) == len(features)
-                    torch.save(
-                        [
-                            {
-                                property.name: property.encoder.compress(
-                                    torch.cat(feat)
-                                ),
-                                "ident": id,
-                            }
-                            for feat, id in zip(encoded_values, idents)
-                            if feat is not None
-                        ],
-                        self.get_property_path(property),
-                    )
-                    property.on_finish()
+        for prop in missing:
+            rank_zero_info(f"Encoding property values of {prop.name}...")
+            prop.encoder.on_start(property_values=[list(tokens.pop(prop.name))])
+            encoded = []
+            for start, path in tqdm.tqdm(chunk_files):
+                values = torch.load(path, weights_only=False)[prop.name]
+                # Compress right away, the lists of per-atom tensors are large
+                encoded += [
+                    {
+                        prop.name: prop.encoder.compress(
+                            torch.cat([prop.encoder.encode(v) for v in value])
+                        ),
+                        "ident": ident,
+                    }
+                    for value, ident in zip(values, idents[start:])
+                    if value is not None and len(value) > 0
+                ]
+                del values
+            # Temporary file first, an interrupted run must not leave a truncated cache
+            path = self.get_property_path(prop)
+            torch.save(encoded, path + ".part")
+            os.replace(path + ".part", path)
+            del encoded
+            prop.on_finish()
+        for _, path in chunk_files:
+            os.remove(path)
+        os.rmdir(chunk_dir)
+
+    def _graph_objects(self, features: list) -> list:
+        """Objects to read the properties from: augmented graphs or the molecules."""
+        if not isinstance(self.reader, _AugmentorReader):
+            return features
+        mols = []
+        for mol in features:
+            try:
+                # Copy, augmenting annotates the atoms and bonds in place
+                result = self.reader._create_augmented_graph(Chem.Mol(mol))
+            except Exception:
+                result = None
+            mols.append(result[1] if result is not None else None)
+        return mols
+
+    def _set_processed_data_props(self) -> None:
+        """As in chebai, but keeps the loaded data for the splits, the file is read once."""
+        if getattr(self, "UNLABELED", False) or "data" not in getattr(
+            self, "processed_file_names_dict", {}
+        ):
+            return super()._set_processed_data_props()
+        filename = self.processed_file_names_dict["data"]
+        data_pt = self.load_processed_data_from_file(filename)
+        self._num_of_labels = len(data_pt[0]["labels"])
+        self._feature_vector_size = max(len(d["features"]) for d in data_pt)
+        self._reusable_data = (filename, data_pt)
+        print(f"Number of samples in encoded data ({filename}): {len(data_pt)} samples")
+        print(f"Number of labels for loaded data: {self._num_of_labels}")
+        print(f"Feature vector size: {self._feature_vector_size}")
+
+    def load_processed_data_from_file(self, filename: str) -> list[dict]:
+        """Reuse the data loaded during setup instead of reading the file again."""
+        reusable = getattr(self, "_reusable_data", None)
+        if reusable is not None and reusable[0] == filename:
+            # Data loaded during setup, handed over once
+            self._reusable_data = None
+            return reusable[1]
+        # Augmented readers store (graph, metadata) tuples; the metadata is kept, it
+        # becomes the custom_metadata of the graph (e.g. for the MSP pretraining loss)
+        return super().load_processed_data_from_file(filename)
+
+    def _merge_properties_rowwise(
+        self, base_data: list[dict], merge: Callable[[dict], GeomData | None]
+    ) -> list[dict]:
+        """
+        Merge the cached properties into each graph, row by row. Same result as a left
+        join on ident, without a pandas join per property.
+        """
+        lookups = {}
+        for prop in self.properties:
+            rank_zero_info(f"Loading property {prop.name}...")
+            property_data = torch.load(self.get_property_path(prop), weights_only=False)
+            # Values stay compressed until their graph is merged
+            first = prop.encoder.decompress(property_data[0][prop.name])
+            if len(first.shape) > 1:
+                prop.encoder.set_encoding_length(first.shape[1])
+            lookups[prop.name] = {str(e["ident"]): e[prop.name] for e in property_data}
+            assert len(lookups[prop.name]) == len(property_data), (
+                f"Duplicate entries found in property {prop.name} data. "
+                f"Unique entries {len(lookups[prop.name])}. "
+                f"Total entries {len(property_data)}. "
+            )
+            del property_data
+
+        for row in tqdm.tqdm(base_data):
+            row["ident"] = str(row["ident"])
+            merged_row = dict(row)
+            for name, lookup in lookups.items():
+                merged_row[name] = lookup.pop(row["ident"], float("nan"))
+            row["features"] = merge(merged_row)
+            # apply transformation, e.g. masking for pretraining task
+            if self.transform is not None:
+                row["features"] = self.transform(row["features"])
+        return base_data
 
     @property
     def processed_properties_dir(self) -> str:
@@ -303,7 +399,7 @@ class GraphPropertiesMixIn(DataPropertiesSetter, ABC):
         molecule_attr = torch.empty((1, 0))
 
         for property in self.properties:
-            property_values = row[f"{property.name}"]
+            property_values = self._decompressed(row, property)
             if isinstance(property_values, torch.Tensor):
                 if len(property_values.size()) == 0:
                     property_values = property_values.unsqueeze(0)
@@ -347,6 +443,10 @@ class GraphPropertiesMixIn(DataPropertiesSetter, ABC):
             edge_attr=edge_attr,
         )
 
+    def _merge_kwargs(self) -> dict:
+        """Extra arguments of _merge_props_into_base for single graphs, none here."""
+        return {}
+
     def load_processed_data(
         self, kind: Optional[str] = None, filename: Optional[str] = None
     ) -> list[dict]:
@@ -360,35 +460,9 @@ class GraphPropertiesMixIn(DataPropertiesSetter, ABC):
             List of data entries, each a dictionary.
         """
         base_data = super().load_processed_data(kind, filename)
-        base_df = pd.DataFrame(base_data)
-        base_df["ident"] = base_df["ident"].astype(str)
-
-        for property in self.properties:
-            property_data = torch.load(
-                self.get_property_path(property), weights_only=False
-            )
-
-            for entry in property_data:
-                entry[property.name] = property.encoder.decompress(entry[property.name])
-            if len(property_data[0][property.name].shape) > 1:
-                property.encoder.set_encoding_length(
-                    property_data[0][property.name].shape[1]
-                )
-
-            property_df = pd.DataFrame(property_data)
-            property_df.rename(
-                columns={property.name: f"{property.name}"}, inplace=True
-            )
-            property_df["ident"] = property_df["ident"].astype(str)
-            base_df = base_df.merge(property_df, on="ident", how="left")
-
-        base_df["features"] = base_df.apply(
-            lambda row: self._merge_props_into_base(row), axis=1
+        base_data = self._merge_properties_rowwise(
+            base_data, self._merge_props_into_base
         )
-
-        # apply transformation, e.g. masking for pretraining task
-        if self.transform is not None:
-            base_df["features"] = base_df["features"].apply(self.transform)
 
         prop_lengths = [
             (prop.name, prop.encoder.get_encoding_length()) for prop in self.properties
@@ -428,7 +502,7 @@ class GraphPropertiesMixIn(DataPropertiesSetter, ABC):
             f"{edge_dim_str} \n\t"
         )
 
-        return base_df[base_data[0].keys()].to_dict("records")
+        return base_data
 
 
 class GraphPropAsPerNodeType(DataPropertiesSetter, ABC):
@@ -464,9 +538,20 @@ class GraphPropAsPerNodeType(DataPropertiesSetter, ABC):
             List of data entries, each a dictionary.
         """
         base_data = super().load_processed_data(kind, filename)
-        base_df = pd.DataFrame(base_data)
-        base_df["ident"] = base_df["ident"].astype(str)
-        len_base_df_before_merge = len(base_df)
+        n_node_properties = self._node_feature_width(log=True)
+        return self._merge_properties_rowwise(
+            base_data,
+            lambda row: self._merge_props_into_base(
+                row, max_len_node_properties=n_node_properties
+            ),
+        )
+
+    def _merge_kwargs(self) -> dict:
+        """Extra arguments of _merge_props_into_base for single graphs."""
+        return {"max_len_node_properties": self._node_feature_width()}
+
+    def _node_feature_width(self, log: bool = False) -> int:
+        """Width of the node feature matrix (longest node type), optionally logged."""
         props_categories = {
             "AllNodeTypeProperties": [],
             "FGNodeTypeProperties": [],
@@ -505,59 +590,18 @@ class GraphPropAsPerNodeType(DataPropertiesSetter, ABC):
         n_node_properties = max(
             n_atom_node_properties, n_fg_node_properties, n_graph_node_properties
         )
-        rank_zero_info(
-            f"\nFinished loading dataset from properties.\nEncoding lengths: {prop_lengths}\n\n"
-            f"Properties Categories:\n{pformat(props_categories)}\n\n"
-            f"n_atom_node_properties: {n_atom_node_properties}, "
-            f"n_fg_node_properties: {n_fg_node_properties}, "
-            f"n_bond_properties: {n_bond_properties}, "
-            f"n_graph_node_properties: {n_graph_node_properties}\n\n"
-            f"Use following values for given parameters for model configuration: \n\t"
-            f"in_channels: {n_node_properties}, edge_dim: {n_bond_properties}\n"
-        )
-
-        for property in self.properties:
-            rank_zero_info(f"Loading property {property.name}...")
-            property_data = torch.load(
-                self.get_property_path(property), weights_only=False
+        if log:
+            rank_zero_info(
+                f"\nFinished loading dataset from properties.\nEncoding lengths: {prop_lengths}\n\n"
+                f"Properties Categories:\n{pformat(props_categories)}\n\n"
+                f"n_atom_node_properties: {n_atom_node_properties}, "
+                f"n_fg_node_properties: {n_fg_node_properties}, "
+                f"n_bond_properties: {n_bond_properties}, "
+                f"n_graph_node_properties: {n_graph_node_properties}\n\n"
+                f"Use following values for given parameters for model configuration: \n\t"
+                f"in_channels: {n_node_properties}, edge_dim: {n_bond_properties}\n"
             )
-            for entry in property_data:
-                entry[property.name] = property.encoder.decompress(entry[property.name])
-            if len(property_data[0][property.name].shape) > 1:
-                property.encoder.set_encoding_length(
-                    property_data[0][property.name].shape[1]
-                )
-
-            property_df = pd.DataFrame(property_data)
-            assert len(property_df) == len(property_df["ident"].unique()), (
-                f"Duplicate entries found in property {property.name} data. "
-                f"Unique entries {len(property_df['ident'].unique())}. "
-                f"Total entries {len(property_df)}. "
-            )
-            property_df["ident"] = property_df["ident"].astype(str)
-            property_df.rename(
-                columns={property.name: f"{property.name}"}, inplace=True
-            )
-
-            base_df = base_df.merge(property_df, on="ident", how="left")
-            assert len(base_df) == len_base_df_before_merge, (
-                f"Length mismatch after merging property {property.name}. "
-                f"Expected {len_base_df_before_merge}, got {len(base_df)}"
-            )
-
-        base_df["features"] = base_df.apply(
-            lambda row: self._merge_props_into_base(
-                row,
-                max_len_node_properties=n_node_properties,
-            ),
-            axis=1,
-        )
-
-        # apply transformation, e.g. masking for pretraining task
-        if self.transform is not None:
-            base_df["features"] = base_df["features"].apply(self.transform)
-
-        return base_df[base_data[0].keys()].to_dict("records")
+        return n_node_properties
 
     def _merge_props_into_base(
         self, row: pd.Series, max_len_node_properties: int
@@ -601,7 +645,7 @@ class GraphPropAsPerNodeType(DataPropertiesSetter, ABC):
         atom_offset, fg_offset, graph_offset = 0, 0, 0
 
         for property in self.properties:
-            property_values = row[f"{property.name}"].to(dtype=torch.float32)
+            property_values = self._decompressed(row, property).to(dtype=torch.float32)
             if isinstance(property_values, torch.Tensor):
                 if len(property_values.size()) == 0:
                     property_values = property_values.unsqueeze(0)

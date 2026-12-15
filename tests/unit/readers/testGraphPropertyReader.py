@@ -19,7 +19,8 @@ class TestGraphPropertyReader(unittest.TestCase):
         """Test that the reader correctly parses a SMILES string into a graph and matches expected aspirin structure."""
         smiles: str = "CC(=O)OC1=CC=CC=C1C(=O)O"  # Aspirin
 
-        data: GeomData = self.reader._read_data(smiles)  # noqa
+        # _read_data returns the graph together with the parsed RDKit molecule
+        data, _ = self.reader._read_data(smiles)  # noqa
 
         self.assertIsInstance(
             data,
