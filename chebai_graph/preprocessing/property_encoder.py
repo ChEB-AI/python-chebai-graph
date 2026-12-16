@@ -21,6 +21,11 @@ class PropertyEncoder(abc.ABC):
         self._encoding_length: int = 1
         self.eval = eval  # if True, do not update cache (for index encoder)
 
+        # A frozen encoder never extends its token file, unseen tokens are encoded as
+        # unknown. Used for pretraining data, which needs the vocabulary of the
+        # fine-tuning data.
+        self.frozen = False
+
     @property
     def name(self) -> str:
         """Name of the encoder."""
@@ -195,7 +200,7 @@ class IndexEncoder(PropertyEncoder):
             self._count_for_unk_token += 1
             return torch.tensor([self._unk_token_idx])
 
-        if self.eval and str(token) not in self.cache:
+        if (self.eval or self.frozen) and str(token) not in self.cache:
             self._count_for_unk_token += 1
             return torch.tensor([self._unk_token_idx])
 
@@ -253,6 +258,9 @@ class OneHotEncoder(IndexEncoder):
         )
         self.tokens_dict: dict[str, torch.Tensor] = {}
         for token in unique_tokens:
+            if self.frozen and str(token) not in self.cache:
+                # Unknown token, encoded as an all-zero row
+                continue
             self.tokens_dict[token] = super().encode(token)
 
     def encode(self, token: str | None) -> torch.Tensor:

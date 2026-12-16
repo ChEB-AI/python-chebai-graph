@@ -47,7 +47,6 @@ class DataPropertiesSetter(XYBaseDataModule, ABC):
             properties: Optional list of MolecularProperty class paths or instances.
             transform: Optional transformation applied to each data sample.
         """
-        kwargs["tokens_directory"] = "_shared"
         super().__init__(**kwargs)
 
         # atom_properties and bond_properties are given as lists containing class_paths
@@ -63,6 +62,18 @@ class DataPropertiesSetter(XYBaseDataModule, ABC):
             isinstance(p, MolecularProperty) for p in self.properties
         )
         self.transform = transform
+        # Set _use_data_specific_tokens to either True or default to False
+        self._use_data_specific_tokens = bool(
+            kwargs.get("use_data_specific_tokens", False)
+        )
+
+        self._freeze_properties = bool(kwargs.pop("freeze_properties", False))
+        if self._freeze_properties:
+            print(
+                "Freezing property encoders. They will not be updated during training."
+            )
+            for property in self.properties:
+                property.encoder.frozen = True
 
     def _sort_properties(
         self, properties: list[MolecularProperty]
@@ -242,6 +253,28 @@ class DataPropertiesSetter(XYBaseDataModule, ABC):
             A GeomData object with merged features.
         """
         return self._merge_props_into_base(row)
+
+    @property
+    def tokens_directory(self) -> str:
+        """
+        Returns the type of data (e.g., chebi, protein, HIV, Tox21, etc.) that the dataset represents.
+        This property is used to create a separate tokens directory for each data type.
+        """
+        if not self._use_data_specific_tokens:
+            print("Using `shared` tokens directory")
+            return "_shared"
+        print(f"Using data-specific tokens directory: {self.token_dir_name}")
+        return self.token_dir_name
+
+    @property
+    def token_dir_name(self) -> str:
+        """
+        Returns the name of the directory where the tokenized data is stored.
+
+        Returns:
+            str: The name of the tokenized data directory.
+        """
+        raise NotImplementedError
 
 
 class GraphPropertiesMixIn(DataPropertiesSetter, ABC):
