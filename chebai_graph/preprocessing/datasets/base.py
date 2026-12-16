@@ -47,6 +47,9 @@ class DataPropertiesSetter(XYBaseDataModule, ABC):
             properties: Optional list of MolecularProperty class paths or instances.
             transform: Optional transformation applied to each data sample.
         """
+        self._use_data_specific_tokens = bool(
+            kwargs.get("use_data_specific_tokens", False)
+        )
         super().__init__(**kwargs)
 
         # atom_properties and bond_properties are given as lists containing class_paths
@@ -62,10 +65,6 @@ class DataPropertiesSetter(XYBaseDataModule, ABC):
             isinstance(p, MolecularProperty) for p in self.properties
         )
         self.transform = transform
-        # Set _use_data_specific_tokens to either True or default to False
-        self._use_data_specific_tokens = bool(
-            kwargs.get("use_data_specific_tokens", False)
-        )
 
         self._freeze_properties = bool(kwargs.pop("freeze_properties", False))
         if self._freeze_properties:
