@@ -47,10 +47,16 @@ class DataPropertiesSetter(XYBaseDataModule, ABC):
             properties: Optional list of MolecularProperty class paths or instances.
             transform: Optional transformation applied to each data sample.
         """
+        self._use_data_specific_tokens = bool(
+            kwargs.get("use_data_specific_tokens", False)
+        )
         super().__init__(**kwargs)
+
         # atom_properties and bond_properties are given as lists containing class_paths
         if properties is not None:
-            properties = [resolve_property(prop, self.data_type) for prop in properties]
+            properties = [
+                resolve_property(prop, self.tokens_directory) for prop in properties
+            ]
             properties = self._sort_properties(properties)
         else:
             properties = []
@@ -59,6 +65,14 @@ class DataPropertiesSetter(XYBaseDataModule, ABC):
             isinstance(p, MolecularProperty) for p in self.properties
         )
         self.transform = transform
+
+        self._freeze_properties = bool(kwargs.pop("freeze_properties", False))
+        if self._freeze_properties:
+            print(
+                "Freezing property encoders. They will not be updated during training."
+            )
+            for property in self.properties:
+                property.encoder.frozen = True
 
     def _sort_properties(
         self, properties: list[MolecularProperty]
@@ -238,6 +252,28 @@ class DataPropertiesSetter(XYBaseDataModule, ABC):
             A GeomData object with merged features.
         """
         return self._merge_props_into_base(row)
+
+    @property
+    def tokens_directory(self) -> str:
+        """
+        Returns the type of data (e.g., chebi, protein, HIV, Tox21, etc.) that the dataset represents.
+        This property is used to create a separate tokens directory for each data type.
+        """
+        if not self._use_data_specific_tokens:
+            print("Using `shared` tokens directory")
+            return "_shared"
+        print(f"Using data-specific tokens directory: {self.token_dir_name}")
+        return self.token_dir_name
+
+    @property
+    def token_dir_name(self) -> str:
+        """
+        Returns the name of the directory where the tokenized data is stored.
+
+        Returns:
+            str: The name of the tokenized data directory.
+        """
+        raise NotImplementedError
 
 
 class GraphPropertiesMixIn(DataPropertiesSetter, ABC):
@@ -462,6 +498,7 @@ class GraphPropAsPerNodeType(DataPropertiesSetter, ABC):
         base_data = super().load_processed_data(kind, filename)
         base_df = pd.DataFrame(base_data)
         base_df["ident"] = base_df["ident"].astype(str)
+        len_base_df_before_merge = len(base_df)
         props_categories = {
             "AllNodeTypeProperties": [],
             "FGNodeTypeProperties": [],
@@ -524,11 +561,21 @@ class GraphPropAsPerNodeType(DataPropertiesSetter, ABC):
                 )
 
             property_df = pd.DataFrame(property_data)
+            assert len(property_df) == len(property_df["ident"].unique()), (
+                f"Duplicate entries found in property {property.name} data. "
+                f"Unique entries {len(property_df['ident'].unique())}. "
+                f"Total entries {len(property_df)}. "
+            )
             property_df["ident"] = property_df["ident"].astype(str)
             property_df.rename(
                 columns={property.name: f"{property.name}"}, inplace=True
             )
+
             base_df = base_df.merge(property_df, on="ident", how="left")
+            assert len(base_df) == len_base_df_before_merge, (
+                f"Length mismatch after merging property {property.name}. "
+                f"Expected {len_base_df_before_merge}, got {len(base_df)}"
+            )
 
         base_df["features"] = base_df.apply(
             lambda row: self._merge_props_into_base(
@@ -560,9 +607,10 @@ class GraphPropAsPerNodeType(DataPropertiesSetter, ABC):
         if geom_data is None:
             return None
         if isinstance(geom_data, tuple):
-            geom_data = geom_data[
-                0
-            ]  # ignore additional returned data from _read_data (e.g. augmented molecule dict)
+            # include custom metadata returned data from _read_data (e.g. augmented molecule dict)
+            custom_metadata = geom_data[1]
+            geom_data = geom_data[0]
+            geom_data["custom_metadata"] = custom_metadata
         assert isinstance(geom_data, GeomData)
 
         is_atom_node = geom_data.is_atom_node
@@ -632,6 +680,7 @@ class GraphPropAsPerNodeType(DataPropertiesSetter, ABC):
             is_atom_node=is_atom_node,
             is_fg_node=is_fg_node,
             is_graph_node=is_graph_node,
+            custom_metadata=getattr(geom_data, "custom_metadata", None),
         )
 
     def _build_node_property_tensor(
