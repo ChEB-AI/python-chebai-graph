@@ -25,6 +25,7 @@ from .properties import (
     BondType,
     BondInRing,
     RDKit2DNormalized,
+    ZeroRDKit2DNormalized,
 )
 
 from .augmented_properties import (
@@ -44,6 +45,7 @@ from .augmented_properties import (
     AugBondType,
     AugBondInRing,
     AugRDKit2DNormalized,
+    AugZeroRDKit2DNormalized,
 )
 
 # isort: on
@@ -69,6 +71,7 @@ __all__ = [
     "BondType",
     "BondInRing",
     "RDKit2DNormalized",
+    "ZeroRDKit2DNormalized",
     # -------- Augmented Molecular Properties ----------
     "AtomNodeLevel",
     "AtomFunctionalGroup",
@@ -86,4 +89,5 @@ __all__ = [
     "AugBondType",
     "AugBondInRing",
     "AugRDKit2DNormalized",
+    "AugZeroRDKit2DNormalized",
 ]

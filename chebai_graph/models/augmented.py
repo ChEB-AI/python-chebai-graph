@@ -1,7 +1,7 @@
 from .architectures.gat import GATGraphPred
 from .architectures.gine import GINEGraphPred
 from .architectures.resgated import ResGatedGraphPred
-from .pooling import AAPool, AMGPool
+from .pooling import AAPool, AMGPool, GraphNodePoolOnly
 
 
 class ResGatedAAPoolGraphPred(AAPool, ResGatedGraphPred):
@@ -62,3 +62,9 @@ class GINEAMGPoolGraphPred(AMGPool, GINEGraphPred):
     """
 
     ...
+
+
+class GINEGraphNodePoolOnly(GraphNodePoolOnly, GINEGraphPred):
+    """
+    A variant of GINEGraphPred that only pools graph node embeddings without considering atom or functional group nodes.
+    """
